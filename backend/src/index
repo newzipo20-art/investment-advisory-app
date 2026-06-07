@@ -1,0 +1,76 @@
+import express, { Express, Request, Response, NextFunction } from 'express'
+import cors from 'cors'
+import dotenv from 'dotenv'
+import http from 'http'
+import { Server as SocketIOServer } from 'socket.io'
+
+// Load environment variables
+dotenv.config()
+
+// Import routes
+import authRoutes from './routes/auth'
+import ipoRoutes from './routes/ipos'
+import portfolioRoutes from './routes/portfolio'
+import advisorsRoutes from './routes/advisors'
+import consultationRoutes from './routes/consultations'
+import paymentsRoutes from './routes/payments'
+
+// Import middleware
+import { errorHandler } from './middleware/errorHandler'
+import { authMiddleware } from './middleware/auth'
+
+const app: Express = express()
+const server = http.createServer(app)
+const io = new SocketIOServer(server, {
+  cors: {
+    origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+    credentials: true,
+  },
+})
+
+const PORT = process.env.PORT || 5000
+
+// Middleware
+app.use(cors())
+app.use(express.json())
+app.use(express.urlencoded({ extended: true }))
+
+// Health check
+app.get('/health', (req: Request, res: Response) => {
+  res.json({ status: 'ok', timestamp: new Date() })
+})
+
+// API Routes
+app.use('/api/auth', authRoutes)
+app.use('/api/ipos', ipoRoutes)
+app.use('/api/portfolio', authMiddleware, portfolioRoutes)
+app.use('/api/advisors', advisorsRoutes)
+app.use('/api/consultations', authMiddleware, consultationRoutes)
+app.use('/api/payments', authMiddleware, paymentsRoutes)
+
+// WebSocket
+io.on('connection', (socket) => {
+  console.log('New client connected:', socket.id)
+
+  socket.on('subscribe-market', (data) => {
+    socket.join(`market-${data.ipoId}`)
+  })
+
+  socket.on('disconnect', () => {
+    console.log('Client disconnected:', socket.id)
+  })
+})
+
+// Error handling
+app.use(errorHandler)
+
+// 404 handler
+app.use((req: Request, res: Response) => {
+  res.status(404).json({ message: 'Route not found' })
+})
+
+server.listen(PORT, () => {
+  console.log(`✅ Server running on port ${PORT}`)
+})
+
+export { app, io }
